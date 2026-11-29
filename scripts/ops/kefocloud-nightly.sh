@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # scripts/ops/kefocloud-nightly.sh — the project's own nightly pair, one window.
 #
-# Run by kefocloud.timer shortly before midnight, ahead of maintenance.timer:
-#   * one Kopia snapshot — the restore point that PREDATES the upgrade the
-#     maintenance window applies minutes later, and the long, fragile step
-#     (tailnet + external storage) started while the link and the disk are idle;
+# Run by kefocloud.timer nightly at 23:40, ahead of the weekly maintenance window
+# (Monday 00:00):
+#   * one Kopia snapshot — the restore point that PREDATES the upgrade that window
+#     applies, and the long, fragile step (tailnet + external storage) started
+#     while the link and the disk are idle;
 #   * one local-branch prune — the branches whose pull requests landed.
 #
 # Both steps are ADAPTIVE and neither is fatal here. The kopia step is skipped
@@ -53,7 +54,7 @@ mod_installed kopia && kopia_wanted=1
 }
 
 # The two steps share one lock with maintenance.sh, so a snapshot still
-# uploading at midnight makes the upgrade window wait instead of racing it.
+# uploading when the maintenance window starts makes it wait instead of racing it.
 [ -d "${DATA_DIR:-$ROOT/data}" ] || { say "${DATA_DIR:-$ROOT/data} is missing — nothing to do"; exit 0; }
 exec 9>"${DATA_DIR:-$ROOT/data}/.nightly.lock" || { say "cannot open the nightly lock"; exit 0; }
 flock -w 30 9 || { say "the nightly lock is held — another window is running"; exit 0; }

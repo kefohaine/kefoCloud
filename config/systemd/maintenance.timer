@@ -1,11 +1,12 @@
 [Unit]
-Description=host maintenance: one nightly window for upgrade, cleanups and fail2ban
+Description=host maintenance: one weekly window for upgrade, cleanups, fail2ban and the reboot
 
 [Timer]
-# Midnight local wall clock: 00:00 CET in winter, 00:00 CEST in summer, with no
-# DST edit. Persistent, so a host that was off still runs the window on boot.
-OnCalendar=*-*-* 00:00:00
-RandomizedDelaySec=10m
+# Monday midnight local wall clock: 00:00 CET in winter, 00:00 CEST in summer, with
+# no DST edit. One window a week, not a nightly one — the upgrade, the cleanups and
+# the host's restart are the same run. Persistent, so a host that was off still runs
+# the window on boot.
+OnCalendar=Mon *-*-* 00:00:00
 Persistent=true
 AccuracySec=1m
 
