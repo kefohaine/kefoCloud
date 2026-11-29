@@ -147,16 +147,18 @@ if command -v docker >/dev/null 2>&1; then
   step "docker: socket clients, dangling images + build cache"
   socket_clients
   run "docker image prune" docker image prune -f
-  run "docker builder prune (older than 7 days)" docker builder prune -f --filter until=168h
+  run "docker builder prune (all build cache)" docker builder prune -f
 else
   say "docker is absent — no container cleanup"
 fi
 
-# 5. Journal size. Project logs under LOG_DIR are rotated by logrotate.timer;
-#    this bounds the unit output that has no other cap.
+# 5. Journal. Nothing is kept past this window: rotate, then vacuum everything, so
+#    the next week starts from the reboot with no history carried across windows.
+#    Project logs under LOG_DIR stay logrotate's business.
 if command -v journalctl >/dev/null 2>&1; then
-  step "journal: keep 14 days"
-  run "journalctl --vacuum-time=14d" journalctl --vacuum-time=14d --quiet
+  step "journal: rotate, then keep nothing"
+  run "journalctl --rotate" journalctl --rotate
+  run "journalctl --vacuum-time=1s" journalctl --vacuum-time=1s --quiet
 fi
 
 # 6. Weekly: TRIM and the ext4 scrub, which were weekly timers of their own. The
@@ -181,13 +183,12 @@ fi
 say "window complete"
 
 # 8. Reboot. The window owns the host's single restart, and it only happens once
-#    every step above exited 0. The uptime floor covers the one way a reboot could
-#    land right after a boot: Persistent=true runs a missed Monday window at boot,
-#    so a host that was off comes up, maintains itself and must not restart again
-#    minutes later.
+#    every step above exited 0 and the host has been up for a day. The 24h floor is
+#    what keeps a Persistent=true catch-up run (a host that was off on Monday, so
+#    the window runs at boot) from restarting a host that just came up.
 uptime_s=$(cut -d. -f1 /proc/uptime 2>/dev/null || echo 0)
-if [ "${uptime_s:-0}" -lt 3600 ]; then
-  say "nothing reboots: uptime is ${uptime_s}s — a catch-up window, not the Monday one"
+if [ "${uptime_s:-0}" -lt 86400 ]; then
+  say "nothing reboots: uptime is ${uptime_s}s, under a day — a catch-up window, not the Monday one"
   exit 0
 fi
 say "rebooting"
