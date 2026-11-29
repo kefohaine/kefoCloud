@@ -32,9 +32,7 @@ Pick to your needs:
 - `mail` Mailu & Roundcube
 - `vault` Vaultwarden
 - `kuma` Uptime Kuma
-- `blog` WriteFreely
 - `photos` Immich
-- `home` Homarr
 - `kopia` Kopia
 
 ## Read next
