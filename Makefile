@@ -1063,14 +1063,24 @@ install-dnsmasq-conf:
     scripts/lib/mklog info "dnsmasq split-DNS rendered for $$TS_IP"
 >@sudo systemctl restart dnsmasq
 
-# Deliberately NOT part of install-config: this rewrites the machine's resolver,
-# which must point at Tailscale ONLY once tailscaled is up and holding the
-# split-DNS route for $(DOMAIN). Run it after install-config/install-tailscale.
+# Deliberately NOT part of install-config: this must run only once tailscaled is
+# up and holding the split-DNS route for $(DOMAIN). Tailscale owns the CONTENT
+# (its resolver 100.100.100.100 + the tailnet search domain), so the recipe
+# forces it to write a fresh one and then makes the file immutable — the hosting
+# provider's own /admin/resolvconf rewrites it with its DHCP resolvers at boot
+# and in a daily pass (its BSD path locks the file with chflags schg for the same
+# reason), and one rewrite takes MagicDNS, and every container created
+# afterwards, with it. Locking tailscale's own content, rather than a tracked
+# copy, is also why tailscaled stops retrying: its desired config is on disk.
 install-resolv:
->@echo "install-resolv: resolv.conf -> 100.100.100.100 (Tailscale: MagicDNS + the $(DOMAIN) split-DNS route)"
+>@echo "install-resolv: lock /etc/resolv.conf at Tailscale's resolver (MagicDNS + the $(DOMAIN) split-DNS route)"
 >@sudo test -f /etc/resolv.conf.pre-tailscale.bak || sudo cp -p /etc/resolv.conf /etc/resolv.conf.pre-tailscale.bak
->@sudo cp $(RENDER_DIR)/config/resolv/resolv.conf /etc/resolv.conf
+>@sudo chattr -i /etc/resolv.conf 2>/dev/null || true
+>@tailscale set --accept-dns=false >/dev/null 2>&1; tailscale set --accept-dns=true >/dev/null 2>&1
+>@for i in $$(seq 1 10); do grep -q '^nameserver 100\.100\.100\.100' /etc/resolv.conf && break; sleep 1; done
+>@grep -q '^nameserver 100\.100\.100\.100' /etc/resolv.conf || { scripts/lib/mklog error "tailscaled did not write /etc/resolv.conf — is tailscaled up ('tailscale status')?"; exit 1; }
 >@sudo chmod 0644 /etc/resolv.conf
+>@sudo chattr +i /etc/resolv.conf || scripts/lib/mklog error "chattr +i failed — the provider's /admin/resolvconf can rewrite /etc/resolv.conf at its next pass"
 >@if getent hosts vault.$(DOMAIN) >/dev/null 2>&1; then scripts/lib/mklog info "split-DNS works: vault.$(DOMAIN) resolves to the tailnet"; else scripts/lib/mklog error "vault.$(DOMAIN) does not resolve — check 'tailscale dns status' (Split DNS Routes)"; fi
 
 install-dnsmasq-override:
