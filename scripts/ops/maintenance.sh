@@ -1,28 +1,32 @@
 #!/usr/bin/env bash
-# scripts/ops/maintenance.sh — the host's one nightly maintenance window.
+# scripts/ops/maintenance.sh — the host's one weekly maintenance window.
 #
-# Runs by maintenance.timer at midnight (local wall clock, so CET in winter and
-# CEST in summer with no DST edit): package index refresh, upgrade, the cleanups
-# that follow an upgrade, the distro jobs whose own timers are masked by
+# Runs by maintenance.timer on Monday at midnight (local wall clock, so CET in
+# winter and CEST in summer with no DST edit): package index refresh, upgrade, the
+# cleanups that follow an upgrade, the distro jobs whose own timers are masked by
 # `make install-config` (log rotation, the dpkg database backup, the man-page
-# index, tmpfiles aging, and on Sunday the weekly TRIM + ext4 scrub), and one
-# fail2ban whitelist pass. Everything that used to be a separate daily unit now
-# happens here, in one serialized window, so nothing fights the same apt lock or
-# the same disk at midnight.
+# index, tmpfiles aging, the weekly TRIM + ext4 scrub), and one fail2ban whitelist
+# pass. Everything that used to be a separate unit happens here, in one serialized
+# window, so nothing fights the same apt lock or the same disk at midnight.
 #
 # The merged jobs are CALLED, not reimplemented (`systemctl start <unit>.service`):
 # the distro's own unit keeps its configuration and its failure reporting, and a
 # timer that is masked cannot drift away from the logic that used to run under it.
-# Weekly work stays weekly — it is gated on Sunday, not run every night.
+#
+# The window ends by rebooting the host — the week's single restart — and only
+# when every step above exited 0. A failed step exits non-zero first, so the reboot
+# is skipped and systemd records the failure (`systemctl --failed`); a host
+# upgraded but not restarted waits for the next window.
 #
 # Kopia snapshots and the local-branch prune are NOT here: they belong to
 # kefocloud-nightly.sh / kefocloud.timer, because they depend on the kopia
 # module and on GitHub credentials and must skip quietly when those are absent.
+# A snapshot failure therefore cannot block this window's reboot — it never
+# reaches the failure count below, and it must not be folded into it.
 # This script is the opposite: a maintenance step that fails must be visible, so
-# it exits non-zero and systemd records it (`systemctl --failed`).
+# it exits non-zero and systemd records it.
 #
-# Two things it deliberately never does: reboot (a required reboot is recorded,
-# and the decision is the operator's), and reclamation that could destroy
+# The one reclamation it deliberately never does is one that could destroy
 # something still in use (`docker system prune -a`, volume prune, `--purge` of
 # anything beyond orphaned packages).
 #
@@ -41,9 +45,6 @@ LOCK_WAIT=7200
 
 say() { printf 'maintenance: %s\n' "$*"; }
 step() { printf '\n== %s ==\n' "$*"; }
-# Weekly, not nightly: the jobs that were weekly before the merge keep that
-# cadence, inside the same window (Sunday is ISO day 7).
-weekly() { [ "$(date +%u)" = 7 ]; }
 # start_unit <unit> — run a distro job that lost its timer to this window.
 start_unit() {
   local u="$1"
@@ -98,7 +99,7 @@ run "apt-get update" "${apt_env[@]}" \
 run "apt-get full-upgrade" "${apt_env[@]}" \
     apt-get -y -o Dpkg::Options::=--force-confold full-upgrade
 if [ -e /var/run/reboot-required ] && [ "${DRY:-0}" != 1 ]; then
-  say "$(cat /var/run/reboot-required 2>/dev/null || echo 'a reboot is required') — rebooting is the operator's decision, nothing reboots here"
+  say "$(cat /var/run/reboot-required 2>/dev/null || echo 'a reboot is required') — recorded; this window restarts the host at the end"
 fi
 
 # 2. What the upgrade left behind.
@@ -158,14 +159,11 @@ if command -v journalctl >/dev/null 2>&1; then
   run "journalctl --vacuum-time=14d" journalctl --vacuum-time=14d --quiet
 fi
 
-# 6. Weekly: TRIM and the ext4 scrub, which were weekly timers of their own.
-if weekly; then
-  step "weekly: TRIM + ext4 scrub"
-  start_unit fstrim.service
-  start_unit e2scrub_all.service
-else
-  say "weekly jobs (TRIM, ext4 scrub) are Sunday's — skipped tonight"
-fi
+# 6. Weekly: TRIM and the ext4 scrub, which were weekly timers of their own. The
+#    window itself is weekly now, so they run in every window — no ISO-day test.
+step "weekly: TRIM + ext4 scrub"
+start_unit fstrim.service
+start_unit e2scrub_all.service
 
 # 7. One fail2ban whitelist pass after the upgrade: a restart can leave a ban
 #    behind, and the per-minute repair loop is the steady state, not this.
@@ -177,7 +175,21 @@ fi
 [ "${DRY:-0}" = 1 ] && dryrun_end "the window above would run"
 
 if [ "$fail" -ne 0 ]; then
-  say "$fail step(s) failed — see the lines above and 'journalctl -u maintenance'"
+  say "$fail step(s) failed — see the lines above and 'journalctl -u maintenance'; nothing reboots"
   exit 1
 fi
 say "window complete"
+
+# 8. Reboot. The window owns the host's single restart, and it only happens once
+#    every step above exited 0. The uptime floor covers the one way a reboot could
+#    land right after a boot: Persistent=true runs a missed Monday window at boot,
+#    so a host that was off comes up, maintains itself and must not restart again
+#    minutes later.
+uptime_s=$(cut -d. -f1 /proc/uptime 2>/dev/null || echo 0)
+if [ "${uptime_s:-0}" -lt 3600 ]; then
+  say "nothing reboots: uptime is ${uptime_s}s — a catch-up window, not the Monday one"
+  exit 0
+fi
+say "rebooting"
+sync
+systemctl --no-block reboot
