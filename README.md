@@ -43,8 +43,8 @@ Pick to your needs:
 ## Credits
 
 Thanks to:
+- [github.com/aaif-goose/goose](https://github.com/aaif-goose/goose)
+- [github.com/rrm9mw6g6j-collab](https://github.com/rrm9mw6g6j-collab)
 - [porkbun.com](https://porkbun.com)
 - [cloudflare.com](https://cloudflare.com)
 - [interserver.net](https://interserver.net)
-- [github.com/aaif-goose/goose](https://github.com/aaif-goose/goose)
-- [github.com/rrm9mw6g6j-collab](https://github.com/rrm9mw6g6j-collab)
