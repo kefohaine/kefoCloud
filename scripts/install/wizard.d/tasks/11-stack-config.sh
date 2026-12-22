@@ -28,6 +28,7 @@ prep_dirs() {
                $ROOT/data/ocis/data \
                $ROOT/data/ocis/config \
                $ROOT/data/photos/library \
+               $ROOT/data/photos/cache \
                $ROOT/data/photos/pgdata \
                $ROOT/data/blog/data \
                $ROOT/data/download \

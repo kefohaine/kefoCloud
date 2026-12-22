@@ -1,6 +1,6 @@
 services:
   immich-server:
-    image: ghcr.io/immich-app/immich-server:v2.0.0
+    image: ghcr.io/immich-app/immich-server:v4.0.1
     container_name: immich-server
     restart: unless-stopped
 
@@ -29,6 +29,9 @@ services:
 
     volumes:
       - ${DATA_DIR}/photos/library:/data
+      # Ephemeral cache (reverse-geocoding data and the like) the server
+      # re-downloads if absent; kept on disk so a recreate does not re-fetch.
+      - ${DATA_DIR}/photos/cache:/cache
       # Read-only access to the Caddy data dir is NOT mounted: Immich needs
       # nothing from the edge, and narrowing a photo app's mounts matters.
 
